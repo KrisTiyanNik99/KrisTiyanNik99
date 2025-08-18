@@ -11,7 +11,9 @@ public static void main(String[] args) {
     String[] education = {
         "SoftUni Java Fundamentals - Grade: 6",
         "SoftUni Java Advanced - Grade: 6",
-        "Current course: SoftUni Java OOP"
+        "SoftUni Java OOP - Grade: 6",
+        "SoftUni Spring Data - Grade: 6",
+        "SoftUni Spring Web"
     };
     int experienceInYears = 2;
 
