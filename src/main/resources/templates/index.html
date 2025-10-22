@@ -1,0 +1,335 @@
+<!doctype html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pega Entity Builder Studio</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            brand: {
+              50: '#eef6ff', 100: '#d9ecff', 200: '#bfe0ff', 300: '#93cbff',
+              400: '#5cadff', 500: '#3182f6', 600: '#2467d6', 700: '#1d53ae',
+              800: '#1b478f', 900: '#1b3d76'
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    body { font-family: Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, "Apple Color Emoji", "Segoe UI Emoji"; }
+    .card { background: white; box-shadow: 0 1px 2px rgba(0,0,0,0.04); border: 1px solid rgb(226 232 240); border-radius: 0.75rem; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(4px);} to { opacity: 1; transform: translateY(0);} }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900">
+  <header class="sticky top-0 z-10 bg-white/80 backdrop-blur border-b border-slate-200">
+    <div class="max-w-7xl mx-auto px-4 py-4 flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-lg bg-brand-600 text-white grid place-items-center font-bold">P</div>
+        <div>
+          <div class="text-lg font-semibold">Pega Entity Builder Studio</div>
+          <div class="text-xs text-slate-500">Visual modeling · Code generation</div>
+        </div>
+      </div>
+      <a href="#builder" class="px-4 py-2 rounded-lg bg-brand-600 text-white hover:bg-brand-700 transition">Create New Pega Entity</a>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-4 py-8 space-y-8">
+    <section class="grid grid-cols-1 lg:grid-cols-3 gap-6" id="builder">
+      <div class="lg:col-span-2 card p-6 space-y-6">
+        <div class="flex items-center justify-between">
+          <h2 class="text-xl font-semibold">Entity Creation</h2>
+          <button id="btn-generate" class="px-4 py-2 rounded-lg bg-brand-600 text-white hover:bg-brand-700 transition disabled:opacity-50 disabled:cursor-not-allowed">Generate Entity</button>
+        </div>
+        <div class="space-y-4">
+          <label class="block text-sm font-medium">Entity Name</label>
+          <input id="entity-name" type="text" placeholder="e.g. Employee" class="w-full px-3 py-2 rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-brand-500" />
+        </div>
+
+        <div class="space-y-3">
+          <div class="flex items-center justify-between">
+            <h3 class="font-medium">Fields</h3>
+            <button id="btn-add-field" class="px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-50 transition">Add field</button>
+          </div>
+
+          <!-- Palette -->
+          <div class="flex items-center gap-2 flex-wrap text-sm">
+            <span class="text-xs text-slate-500 mr-1">Drag from palette:</span>
+            <div id="palette" class="flex items-center gap-2">
+              <div class="chip" data-type="STRING">String</div>
+              <div class="chip" data-type="DOUBLE">Double</div>
+              <div class="chip" data-type="INTEGER">Integer</div>
+              <div class="chip" data-type="BOOLEAN">Boolean</div>
+            </div>
+          </div>
+
+          <div id="fields" class="space-y-2 min-h-[60px] p-2 rounded-lg border border-dashed border-slate-300 bg-slate-50 transition-colors">
+            <!-- Field rows injected here -->
+          </div>
+          <p class="text-xs text-slate-500">Drag to reorder fields. Drop onto trash to remove.</p>
+          <div id="trash" class="hidden mt-2 h-12 rounded-lg border border-slate-300 text-slate-600 grid place-items-center text-sm bg-white">
+            Drop here to remove field
+          </div>
+        </div>
+      </div>
+
+      <div class="card p-0 overflow-hidden">
+        <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+          <h2 class="text-lg font-semibold">Generated Code Preview</h2>
+          <button id="btn-refresh-preview" class="text-sm px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-50 transition">Refresh</button>
+        </div>
+        <pre id="code" class="text-sm p-4 overflow-auto max-h-[560px] bg-slate-900 text-slate-100"><code>// Code will appear here…</code></pre>
+      </div>
+    </section>
+
+    <section class="card p-6">
+      <div class="flex items-center justify-between mb-4">
+        <h2 class="text-xl font-semibold">Existing Entities</h2>
+        <button id="btn-reload-entities" class="px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-50 transition">Reload</button>
+      </div>
+      <div id="entities" class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3"></div>
+    </section>
+  </main>
+
+  <script>
+    const fieldTypes = ["STRING","DOUBLE","INTEGER","BOOLEAN"];
+
+    const state = {
+      fields: [],
+    };
+
+    const fieldsEl = document.getElementById('fields');
+    const codeEl = document.getElementById('code');
+
+    function renderFields() {
+      fieldsEl.innerHTML = '';
+      state.fields.forEach((f, idx) => {
+        const row = document.createElement('div');
+        row.className = 'group grid grid-cols-[24px_1fr_180px_40px] items-center gap-2 bg-white border border-slate-200 rounded-lg p-2 draggable transition-all duration-150';
+        row.draggable = true;
+        row.dataset.index = idx;
+        row.innerHTML = `
+          <div class="cursor-grab active:cursor-grabbing text-slate-400">≡</div>
+          <input class="field-name w-full px-3 py-2 rounded-md border border-slate-300 focus:outline-none focus:ring-2 focus:ring-brand-500" placeholder="fieldName" value="${f.name}" />
+          <select class="field-type w-full px-3 py-2 rounded-md border border-slate-300 focus:outline-none">
+            ${fieldTypes.map(t => `<option ${t===f.type? 'selected':''}>${t}</option>`).join('')}
+          </select>
+          <button class="btn-remove opacity-0 group-hover:opacity-100 transition text-slate-500 hover:text-red-600">✕</button>
+        `;
+        attachRowHandlers(row);
+        fieldsEl.appendChild(row);
+      });
+    }
+
+    function attachRowHandlers(row) {
+      row.querySelector('.btn-remove').addEventListener('click', () => {
+        const i = Number(row.dataset.index);
+        state.fields.splice(i, 1);
+        renderFields();
+        debouncePreview();
+      });
+      row.querySelector('.field-name').addEventListener('input', (e) => {
+        const i = Number(row.dataset.index);
+        state.fields[i].name = e.target.value.trim();
+        debouncePreview();
+      });
+      row.querySelector('.field-type').addEventListener('change', (e) => {
+        const i = Number(row.dataset.index);
+        state.fields[i].type = e.target.value;
+        debouncePreview();
+      });
+
+      row.addEventListener('dragstart', (e) => {
+        row.classList.add('opacity-50');
+        e.dataTransfer.setData('text/plain', row.dataset.index);
+        e.dataTransfer.effectAllowed = 'move';
+        showTrash(true);
+      });
+      row.addEventListener('dragend', () => { row.classList.remove('opacity-50'); showTrash(false); });
+      fieldsEl.addEventListener('dragover', (e) => { e.preventDefault(); fieldsEl.classList.add('bg-indigo-50'); });
+      fieldsEl.addEventListener('dragleave', () => fieldsEl.classList.remove('bg-indigo-50'));
+      fieldsEl.addEventListener('drop', (e) => {
+        e.preventDefault();
+        fieldsEl.classList.remove('bg-indigo-50');
+        const newType = e.dataTransfer.getData('new-field-type');
+        const to = closestRowIndex(e.target);
+        if (newType) {
+          const newField = { name: suggestFieldName(newType), type: newType };
+          if (to >= 0 && to < state.fields.length) {
+            state.fields.splice(to, 0, newField);
+          } else {
+            state.fields.push(newField);
+          }
+        } else {
+          const from = Number(e.dataTransfer.getData('text/plain'));
+          if (!Number.isNaN(from)) {
+            const [moved] = state.fields.splice(from, 1);
+            const insertIndex = to === -1 ? state.fields.length : to;
+            state.fields.splice(insertIndex, 0, moved);
+          }
+        }
+        renderFields();
+        debouncePreview();
+      });
+    }
+
+    function closestRowIndex(target) {
+      const rows = Array.from(fieldsEl.children);
+      const found = rows.find(r => r.contains(target));
+      return found ? Number(found.dataset.index) : rows.length - 1;
+    }
+
+    document.getElementById('btn-add-field').addEventListener('click', () => {
+      state.fields.push({ name: '', type: 'STRING' });
+      renderFields();
+    });
+
+    // Palette chips
+    function wirePalette() {
+      document.querySelectorAll('#palette .chip').forEach(chip => {
+        chip.className = 'chip px-2.5 py-1 rounded-md bg-white border border-slate-300 hover:bg-slate-50 cursor-grab active:cursor-grabbing';
+        chip.setAttribute('draggable', 'true');
+        chip.addEventListener('dragstart', (e) => {
+          e.dataTransfer.setData('new-field-type', chip.dataset.type);
+          e.dataTransfer.effectAllowed = 'copy';
+          fieldsEl.classList.add('ring-2', 'ring-brand-400');
+        });
+        chip.addEventListener('dragend', () => fieldsEl.classList.remove('ring-2', 'ring-brand-400'));
+      });
+    }
+
+    const preview = async () => {
+      const entityName = document.getElementById('entity-name').value.trim();
+      const fields = state.fields.filter(f => f.name);
+      if (!entityName || fields.length === 0) { codeEl.textContent = '// Enter entity name and at least one field.'; return; }
+      const res = await fetch('/api/preview', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ entityName, fields })
+      });
+      const text = await res.text();
+      codeEl.textContent = text || '// No preview available';
+    };
+
+    let previewTimer = null;
+    const debouncePreview = () => {
+      clearTimeout(previewTimer);
+      previewTimer = setTimeout(preview, 300);
+    };
+
+    document.getElementById('btn-refresh-preview').addEventListener('click', preview);
+    document.getElementById('entity-name').addEventListener('input', debouncePreview);
+
+    document.getElementById('btn-generate').addEventListener('click', async () => {
+      const entityName = document.getElementById('entity-name').value.trim();
+      const fields = state.fields.filter(f => f.name);
+      if (!entityName || fields.length === 0) { alert('Provide entity name and at least one field'); return; }
+      const res = await fetch('/api/generate', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ entityName, fields })
+      });
+      if (res.ok) {
+        toast('Entity generated');
+        loadEntities();
+      } else {
+        toast('Generation failed');
+      }
+    });
+
+    async function loadEntities() {
+      const res = await fetch('/api/entities');
+      const data = await res.json();
+      const container = document.getElementById('entities');
+      container.innerHTML = '';
+      data.forEach(name => {
+        const card = document.createElement('div');
+        card.className = 'border border-slate-200 rounded-lg bg-white p-4 hover:shadow-sm transition cursor-pointer';
+        card.innerHTML = `<div class="font-medium">${name}</div><div class="text-xs text-slate-500">models/${name}.java</div>`;
+        card.addEventListener('click', async () => {
+          const res = await fetch(`/api/entities/${name}`);
+          if (!res.ok) return;
+          const data = await res.json();
+          document.getElementById('entity-name').value = data.entityName;
+          // naive parse: attempt to infer fields from code lines 'private <Type> <name>;' in the models package
+          const lines = data.source.split('\n');
+          const re = /\s*private\s+(String|Double|Integer|Boolean)\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*;/;
+          state.fields = [];
+          for (const line of lines) {
+            const m = line.match(re);
+            if (m) {
+              const java = m[1];
+              const type = java.toUpperCase();
+              state.fields.push({ name: m[2], type });
+            }
+          }
+          renderFields();
+          codeEl.textContent = data.source;
+          toast('Loaded ' + name);
+        });
+        container.appendChild(card);
+      });
+    }
+
+    function toast(message) {
+      const t = document.createElement('div');
+      t.style.animation = 'fadeIn .2s ease-out';
+      t.className = 'fixed bottom-6 right-6 bg-slate-900 text-white rounded-lg px-4 py-2 shadow-lg';
+      t.textContent = message;
+      document.body.appendChild(t);
+      setTimeout(() => t.remove(), 2000);
+    }
+
+    function showTrash(show) {
+      const trash = document.getElementById('trash');
+      if (show) {
+        trash.classList.remove('hidden');
+        trash.classList.add('flex');
+      } else {
+        trash.classList.add('hidden');
+        trash.classList.remove('flex');
+        trash.classList.remove('bg-red-50','ring-2','ring-red-300');
+      }
+    }
+
+    // Trash drop logic
+    (function wireTrash(){
+      const trash = document.getElementById('trash');
+      ['dragenter','dragover'].forEach(ev => trash.addEventListener(ev, (e) => { e.preventDefault(); trash.classList.add('bg-red-50','ring-2','ring-red-300'); }));
+      ;['dragleave','dragend'].forEach(ev => trash.addEventListener(ev, () => trash.classList.remove('bg-red-50','ring-2','ring-red-300')));
+      trash.addEventListener('drop', (e) => {
+        e.preventDefault();
+        const from = Number(e.dataTransfer.getData('text/plain'));
+        if (!Number.isNaN(from)) {
+          state.fields.splice(from, 1);
+          renderFields();
+          debouncePreview();
+        }
+        showTrash(false);
+      });
+    })();
+
+    function suggestFieldName(type) {
+      const base = type.toLowerCase();
+      let i = 1;
+      let candidate = base;
+      const existing = new Set(state.fields.map(f => f.name));
+      while (existing.has(candidate)) {
+        candidate = base + (++i);
+      }
+      return candidate;
+    }
+
+    // initial
+    loadEntities();
+    wirePalette();
+  </script>
+</body>
+</html>
